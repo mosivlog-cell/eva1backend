@@ -1,3 +1,4 @@
 from django.contrib import admin
+from .models import Novedad
 
-# No se registra el admin porque el proyecto no usa base de datos.
+admin.site.register(Novedad)

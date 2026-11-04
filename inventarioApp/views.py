@@ -1,91 +1,132 @@
-import json
-from pathlib import Path
-
-from django.conf import settings
-from django.shortcuts import render
-
-
-def cargar_productos():
-    ruta = Path(settings.BASE_DIR) / 'inventarioApp' / 'data' / 'productos.json'
-    with open(ruta, encoding='utf-8') as archivo:
-        return json.load(archivo)
-
-
-def procesar_catalogo(productos, plataforma_filtro=''):
-    catalogo = []
-    disponibles = 0
-    agotados = 0
-    valor_inventario = 0
-    plataformas = []
-
-    for item in productos:
-        plataforma = item.get('plataforma', 'Otra')
-        if plataforma not in plataformas:
-            plataformas.append(plataforma)
-
-        if plataforma_filtro and plataforma != plataforma_filtro:
-            continue
-
-        precio = int(item.get('precio', 0))
-        stock = int(item.get('stock', 0))
-        descuento = int(item.get('descuento', 0))
-        disponible = stock > 0
-
-        precio_final = precio
-        if descuento > 0:
-            precio_final = int(precio * (100 - descuento) / 100)
-
-        if disponible:
-            disponibles += 1
-            valor_inventario += precio_final * stock
-        else:
-            agotados += 1
-
-        catalogo.append({
-            'id': item.get('id'),
-            'nombre': item.get('nombre'),
-            'plataforma': plataforma,
-            'categoria': item.get('categoria'),
-            'precio': precio,
-            'precio_final': precio_final,
-            'descuento': descuento,
-            'stock': stock,
-            'disponible': disponible,
-            'imagen': item.get('imagen'),
-            'descripcion': item.get('descripcion', ''),
-        })
-
-    return {
-        'catalogo': catalogo,
-        'disponibles': disponibles,
-        'agotados': agotados,
-        'valor_inventario': valor_inventario,
-        'total': len(catalogo),
-        'plataformas': plataformas,
-        'filtro': plataforma_filtro,
-    }
-
+from django.shortcuts import render, redirect, get_object_or_404
+from django.contrib.auth import logout
+from django.contrib.auth.decorators import login_required
+from django.contrib import messages
+from inventarioApp.models import Producto, Categoria
+from inventarioApp.forms import ProductoForm, CategoriaForm
 
 def inicio(request):
-    productos = cargar_productos()
-    destacados = []
-    for item in productos:
-        if int(item.get('descuento', 0)) > 0 and int(item.get('stock', 0)) > 0:
-            destacados.append(item)
-        if len(destacados) >= 3:
-            break
-
+    productos = Producto.objects.all()
+    destacados = productos[:3]
     contexto = {
         'titulo': 'Pixel Arcade',
-        'total_titulos': len(productos),
+        'total_titulos': productos.count(),
         'destacados': destacados,
     }
     return render(request, 'inventario/inicio.html', contexto)
 
-
 def inventario(request):
-    plataforma = request.GET.get('plataforma', '').strip()
-    productos = cargar_productos()
-    contexto = procesar_catalogo(productos, plataforma)
-    contexto['titulo'] = 'Catálogo'
+    plataforma_filtro = request.GET.get('plataforma', '').strip()
+    productos = Producto.objects.all()
+    contexto = {
+        'catalogo': productos,
+        'total': productos.count(),
+        'filtro': plataforma_filtro,
+        'titulo': 'Catálogo'
+    }
     return render(request, 'inventario/inventario.html', contexto)
+
+@login_required
+def dashboard(request):
+    grupos = request.user.groups.values_list('name', flat=True)
+    
+    if request.user.is_superuser or 'Administrador' in grupos:
+        return render(request, 'inventario/dash_admin.html')
+    elif 'Supervisor' in grupos:
+        return render(request, 'inventario/dash_super.html')
+    else:
+        return render(request, 'inventario/dash_adminis.html')
+
+def logout_view(request):
+    logout(request)
+    return redirect('login')
+
+# --- MANTENEDOR DE PRODUCTOS ---
+
+@login_required
+def producto_listar(request):
+    query = request.GET.get('q', '')
+    if query:
+        productos = Producto.objects.filter(nombre__icontains=query)
+    else:
+        productos = Producto.objects.all()
+    return render(request, 'inventario/producto_list.html', {'productos': productos, 'query': query})
+
+@login_required
+def producto_crear(request):
+    if request.method == 'POST':
+        form = ProductoForm(request.POST)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Producto creado exitosamente.')
+            return redirect('producto_listar')
+    else:
+        form = ProductoForm()
+    return render(request, 'inventario/producto_form.html', {'form': form, 'titulo_form': 'Nuevo Producto'})
+
+@login_required
+def producto_editar(request, pk):
+    producto = get_object_or_404(Producto, pk=pk)
+    if request.method == 'POST':
+        form = ProductoForm(request.POST, instance=producto)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Producto actualizado correctamente.')
+            return redirect('producto_listar')
+    else:
+        form = ProductoForm(instance=producto)
+    return render(request, 'inventario/producto_form.html', {'form': form, 'titulo_form': 'Editar Producto'})
+
+@login_required
+def producto_eliminar(request, pk):
+    producto = get_object_or_404(Producto, pk=pk)
+    if request.method == 'POST':
+        producto.delete()
+        messages.success(request, 'Producto eliminado correctamente.')
+        return redirect('producto_listar')
+    return render(request, 'inventario/producto_confirm_delete.html', {'producto': producto})
+
+# --- MANTENEDOR DE CATEGORÍAS ---
+
+@login_required
+def categoria_listar(request):
+    query = request.GET.get('q', '')
+    if query:
+        categorias = Categoria.objects.filter(nombre__icontains=query)
+    else:
+        categorias = Categoria.objects.all()
+    return render(request, 'inventario/categoria_list.html', {'categorias': categorias, 'query': query})
+
+@login_required
+def categoria_crear(request):
+    if request.method == 'POST':
+        form = CategoriaForm(request.POST)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Categoría creada exitosamente.')
+            return redirect('categoria_listar')
+    else:
+        form = CategoriaForm()
+    return render(request, 'inventario/categoria_form.html', {'form': form, 'titulo_form': 'Nueva Categoría'})
+
+@login_required
+def categoria_editar(request, pk):
+    categoria = get_object_or_404(Categoria, pk=pk)
+    if request.method == 'POST':
+        form = CategoriaForm(request.POST, instance=categoria)
+        if form.is_valid():
+            form.save()
+            messages.success(request, 'Categoría actualizada correctamente.')
+            return redirect('categoria_listar')
+    else:
+        form = CategoriaForm(instance=categoria)
+    return render(request, 'inventario/categoria_form.html', {'form': form, 'titulo_form': 'Editar Categoría'})
+
+@login_required
+def categoria_eliminar(request, pk):
+    categoria = get_object_or_404(Categoria, pk=pk)
+    if request.method == 'POST':
+        categoria.delete()
+        messages.success(request, 'Categoría eliminada correctamente.')
+        return redirect('categoria_listar')
+    return render(request, 'inventario/categoria_confirm_delete.html', {'categoria': categoria})

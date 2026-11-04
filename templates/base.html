@@ -18,7 +18,7 @@
                 <span class="navbar-toggler-icon"></span>
             </button>
             <div class="collapse navbar-collapse" id="menuPrincipal">
-                <ul class="navbar-nav ms-auto">
+                <ul class="navbar-nav ms-auto align-items-lg-center gap-2">
                     <li class="nav-item">
                         <a class="nav-link {% if request.resolver_match.url_name == 'inicio' %}active{% endif %}" href="{% url 'inicio' %}">Inicio</a>
                     </li>
@@ -28,6 +28,19 @@
                     <li class="nav-item">
                         <a class="nav-link {% if request.resolver_match.url_name == 'novedades' or request.resolver_match.url_name == 'detalle_novedad' %}active{% endif %}" href="{% url 'novedades' %}">Novedades</a>
                     </li>
+                    
+                    {% if user.is_authenticated %}
+                        <li class="nav-item ms-lg-2">
+                            <a class="btn btn-outline-warning btn-sm fw-bold px-3" href="{% url 'dashboard' %}">Mi Panel ({{ user.username }})</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="btn btn-outline-danger btn-sm px-3" href="{% url 'logout' %}">Salir</a>
+                        </li>
+                    {% else %}
+                        <li class="nav-item ms-lg-2">
+                            <a class="btn btn-outline-light btn-sm px-3" href="{% url 'login' %}">Acceso Staff</a>
+                        </li>
+                    {% endif %}
                 </ul>
             </div>
         </div>
